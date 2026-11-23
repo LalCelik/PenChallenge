@@ -30,8 +30,11 @@ class Image:
             print("The demo requires Depth camera with Color sensor")
             exit(0)
 
-        self.config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
-        self.config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
+        # frame_rate = 30
+        frame_rate = 60
+
+        self.config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, frame_rate)
+        self.config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, frame_rate)
 
         # Start streaming
         profile = self.pipeline.start(self.config)
@@ -44,7 +47,7 @@ class Image:
 
         # We will be removing the background of objects more than
         #  clipping_distance_in_meters meters away
-        clipping_distance_in_meters = 1 #1 meter
+        clipping_distance_in_meters = 10 #1 meter
         clipping_distance = clipping_distance_in_meters / depth_scale
 
         # Create an align object
@@ -87,8 +90,12 @@ class Image:
         hsv = cv2.cvtColor(images, cv2.COLOR_BGR2HSV)
 
         #define the purple color range in HSV
-        lower_purp = np.array([110,50,50])
-        upper_purp = np.array([130,255,255])
+        # lower_purp = np.array([110,50,50])
+        # upper_purp = np.array([130,255,255])
+
+        #for orange 
+        lower_purp=np.array([5,120,120])
+        upper_purp=np.array([22,255,255])
 
         #mask to only get purple colors
         mask = cv2.inRange(hsv, lower_purp, upper_purp)
@@ -146,8 +153,6 @@ class Image:
             mad = np.median(np.abs(samples_arr - med))
 
             if mad > 0:
-                #0.6745 scales MAD to be comparable to a standard deviation
-                #under a normal distribution; 3.5 is a common outlier cutoff
                 modified_z = 0.6745 * (samples_arr - med) / mad
                 filtered = samples_arr[np.abs(modified_z) <= 3.5]
                 if filtered.size > 0:
