@@ -26,57 +26,6 @@ class Robot:
     def __init__(self):
         pass
 
-    def test_calibration(self):
-        pipeline = rs.pipeline()
-        config = rs.config()
-
-        camera = Image(pipeline, config)
-        align, clipping_distance = camera.align_cams()
-
-        try:
-            q_array = []
-            coord_array = []
-            coords = [(0.2, 0.1, 0.2),
-                      (0.2, 0.2, 0.1),
-                      (0.2, 0.2, 0.2),
-                      (0.2,-0.1,0.2),
-                      (0.2,0.1,0.1),
-                      (0.2,-0.1,0.1)] #[(x,y,z)]
-
-            for coord in coords:
-                #move robot to very left
-                x,y,z = coord
-                i, success = robot.arm.set_ee_pose_components(x=x, y=y, z=z)
-                if not success:
-                    print("Pen is in invalid position")
-                    continue
-                blocking = True #wait until its done
-                q = robot.arm.get_ee_pose() #get the robot position this is Qi position 3x3 matrix
-                # print("Robot Position:", q)
-                q = tuple(q[:3,3]) #take x,y,z
-                # print("Robot Position:", q)
-                if(q is None):
-                    continue
-
-                q_array.append(q)
-                pen_coord = camera.get_coords_once(align,clipping_distance) #Pi
-                if pen_coord is None:
-                    print("Pen not detected, skipping this sample")
-                    continue 
-                coord_array.append(pen_coord)
-
-            print(coord_array)
-
-            r = self.find_r(coord_array, q_array)
-            print("Rotation Matrix:", r)
-            t = self.find_t(coord_array, q_array, r)
-
-            self.grab_pen(camera, align, clipping_distance, r, t)
-
-            pipeline.stop()
-        finally:
-            pipeline.stop()
-
     def calibration(self, camera, align, clipping_distance):
         q_array = []
         coord_array = []
@@ -96,17 +45,13 @@ class Robot:
                 continue
             blocking = True #wait until its done
             q = robot.arm.get_ee_pose() #get the robot position this is Qi position 3x3 matrix
-            # print("Robot Position:", q)
             q = tuple(q[:3,3]) #take x,y,z
-            # print("Robot Position:", q)
-            if(q is None):
-                continue
 
             q_array.append(q)
             pen_coord = camera.get_coords_once(align,clipping_distance) #Pi
             if pen_coord is None:
                 print("Pen not detected, skipping this sample")
-                continue 
+                continue
             coord_array.append(pen_coord)
 
         print(coord_array)
@@ -139,10 +84,13 @@ class Robot:
             break
 
 
-
-    def find_r(self, p_list, q_list):
+    def averages(self, p_list, q_list):
         p_avg = np.mean(np.array(p_list), axis=0)
         q_avg = np.mean(np.array(q_list), axis=0)
+        return p_avg, q_avg
+
+    def find_r(self, p_list, q_list):
+        p_avg, q_avg = self.averages(p_list, q_list)
         p_cen = []
         q_cen = []
 
@@ -151,15 +99,14 @@ class Robot:
             q_c = np.array(q_list[i]) - q_avg
             p_cen.append(p_c)
             q_cen.append(q_c)
-        
+
         rotation, rmsd = Rotation.align_vectors(p_cen, q_cen)
         r = rotation.as_matrix()
         return r
 
 
     def find_t(self, p_list, q_list, r):
-        p_avg = np.mean(np.array(p_list), axis=0)
-        q_avg = np.mean(np.array(q_list), axis=0)
+        p_avg, q_avg = self.averages(p_list, q_list)
         t = q_avg - r @ p_avg
         return t
 
@@ -185,10 +132,10 @@ class Robot:
                         robot_class.grab_pen( camera, align, clipping_distance, r, t)
                     else:
                         print("Robot is not calibrated")
-                    
+
             finally:
                 pipeline.stop()
-                
+
 
 if  __name__ == "__main__":
     robot_startup()
@@ -199,8 +146,6 @@ if  __name__ == "__main__":
     time.sleep(2)
 
     robot_class = Robot()
-    # robot_class.move_robot()
-    # robot_class.test_calibration()
 
     robot_class.test_arm()
 

@@ -4,17 +4,13 @@ import pyrealsense2 as rs
 import numpy as np
 # Import OpenCV for easy image rendering
 import cv2
-from matplotlib import pyplot as plt
 
 class Image:
     def __init__(self, pipeline, config):
         self.pipeline = pipeline
         self.config = config
 
-    def align_cams(self):
-        # config = self.config
-        # pipeline = self.pipeline
-
+    def check_rgb(self):
         # Get device product line for setting a supporting resolution
         pipeline_wrapper = rs.pipeline_wrapper(self.pipeline)
         pipeline_profile = self.config.resolve(pipeline_wrapper)
@@ -30,6 +26,9 @@ class Image:
             print("The demo requires Depth camera with Color sensor")
             exit(0)
 
+    def align_cams(self):
+        self.check_rgb()
+
         self.config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
         self.config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
 
@@ -43,7 +42,7 @@ class Image:
         print("Depth Scale is: " , depth_scale)
 
         # We will be removing the background of objects more than
-        #  clipping_distance_in_meters meters away
+        # clipping_distance_in_meters meters away
         clipping_distance_in_meters = 1 #1 meter
         clipping_distance = clipping_distance_in_meters / depth_scale
 
@@ -58,7 +57,6 @@ class Image:
         # Get frameset of color and depth
         frames = self.pipeline.wait_for_frames()
         # frames.get_depth_frame() is a 640x360 depth image
-        # print(frames.get_depth_frame().get_distance(2,3))
 
         # Align the depth frame to color frame
         aligned_frames = align.process(frames)
@@ -66,8 +64,6 @@ class Image:
         # Get aligned frames
         aligned_depth_frame = aligned_frames.get_depth_frame() # aligned_depth_frame is a 640x480 depth image
         color_frame = aligned_frames.get_color_frame()
-
-        # print(aligned_depth_frame.get_distance(2,3))
 
         # Validate that both frames are valid
         if not aligned_depth_frame or not color_frame:
@@ -111,49 +107,44 @@ class Image:
             if(len(contour) >= 5):
                 ellipse = cv2.fitEllipse(contour)
                 mask_bgr = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR) #elipse can't take in gray mask
-                ellipse_contour = cv2.ellipse(mask_bgr, ellipse,(0,255,0),2) 
+                ellipse_contour = cv2.ellipse(mask_bgr, ellipse,(0,255,0),2)
                 (xc, yc), (axes_width, axes_height), angle = ellipse
-                center_x = int(xc) 
+                center_x = int(xc)
                 center_y = int(yc)
                 center = (center_x, center_y)
         return contours, ellipse_contour, approx, center
 
-#pixel to coords in meters
+    def median_depth(self, center, depth_image):
+        px, py = center
+        width, height = depth_image.get_width(), depth_image.get_height()
+
+        #median of a small set of points
+        radius = 2
+        samples = []
+        for dx in range(-radius, radius + 1):
+            for dy in range(-radius, radius + 1):
+                x_p, y_p = px + dx, py + dy
+                if 0 <= x_p < width and 0 <= y_p < height:
+                    d = depth_image.get_distance(x_p, y_p)
+                    if d > 0:
+                        samples.append(d)
+
+        if not samples:
+            return None
+
+        samples_arr = np.array(samples)
+
+        return float(np.median(samples_arr))
+
+    #pixel to coords in meters
     def find_coords(self,center, depth_image):
         profile = self.config.get_stream(rs.stream.color)
 
         if(profile is not None and center is not None):
             px, py = center
-            width, height = depth_image.get_width(), depth_image.get_height()
-
-            #median of a small 
-            radius = 2
-            samples = []
-            for dx in range(-radius, radius + 1):
-                for dy in range(-radius, radius + 1):
-                    x_p, y_p = px + dx, py + dy
-                    if 0 <= x_p < width and 0 <= y_p < height:
-                        d = depth_image.get_distance(x_p, y_p)
-                        if d > 0:
-                            samples.append(d)
-
-            if not samples:
+            depth_in_meters = self.median_depth(center, depth_image)
+            if depth_in_meters is None:
                 return None
-
-            #delete outliers with median absolute deviation (MAD)
-            samples_arr = np.array(samples)
-            med = np.median(samples_arr)
-            mad = np.median(np.abs(samples_arr - med))
-
-            if mad > 0:
-                #0.6745 scales MAD to be comparable to a standard deviation
-                #under a normal distribution; 3.5 is a common outlier cutoff
-                modified_z = 0.6745 * (samples_arr - med) / mad
-                filtered = samples_arr[np.abs(modified_z) <= 3.5]
-                if filtered.size > 0:
-                    samples_arr = filtered
-
-            depth_in_meters = float(np.median(samples_arr))
 
             intr = profile.as_video_stream_profile().get_intrinsics()
             x,y,z = rs.rs2_deproject_pixel_to_point(intr, [px, py], depth_in_meters)
@@ -192,7 +183,7 @@ class Image:
                     depth_image, bg_removed, aligned_depth_frame = self.get_Images(align, clipping_distance)
 
                 depth_colormap = cv2.applyColorMap(cv2.convertScaleAbs(depth_image, alpha=0.03), cv2.COLORMAP_JET)
-    
+
                 color_blurred = cv2.blur(bg_removed, (5,5))
                 found, mask = self.find_Pen(color_blurred) #only show purple images (mask)
                 contours, ellipse_contour, approx, center = self.contour(mask)
@@ -203,7 +194,6 @@ class Image:
                     self.coords = self.find_coords(center, aligned_depth_frame)
                     if self.coords is not None:
                         x, y, z = self.coords
-                        # print(x)
 
                 contours, hierarchy = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
 
@@ -215,7 +205,6 @@ class Image:
                 cv2.namedWindow('Align Example', cv2.WINDOW_NORMAL)
                 cv2.imshow('Align Example', images)
 
-                # cv2.imshow('Align Example', images)
                 key = cv2.waitKey(1)
                 # Press esc or 'q' to close the image window
                 if key & 0xFF == ord('q') or key == 27:
@@ -236,4 +225,3 @@ if  __name__ == "__main__":
     image = Image(pipeline, config)
     align, clipping_distance = image.align_cams()
     image.render(align, clipping_distance)
-     
