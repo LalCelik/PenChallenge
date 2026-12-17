@@ -5,7 +5,7 @@ This project integrates computer vision with a PincherX robotic arm to detect, l
 
 ## Demo
 
-<!-- Add demo video here -->
+https://github.com/user-attachments/assets/867f1ba4-b7dc-4416-a111-d071e33c578b
 
 ## Overview
 
